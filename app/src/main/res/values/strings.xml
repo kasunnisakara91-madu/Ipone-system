@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BEST iOS</string>
+    <string name="notification_listener_label">BEST iOS Badges</string>
+    <string name="search_placeholder">Search apps &amp; actions</string>
+    <string name="app_library_title">App Library</string>
+    <string name="control_center_title">Control Center</string>
+    <string name="settings_title">Launcher Settings</string>
+    <string name="wallpapers_title">Wallpapers</string>
+    <string name="widgets_title">Add Widget</string>
+    <string name="default_launcher_title">Set BEST iOS as Home</string>
+    <string name="default_launcher_subtitle">Tap to use BEST iOS when pressing the Home button</string>
+    <string name="notification_access_explanation">BEST iOS only reads active notification counts per app to display icon badges. Notification text is never stored or transmitted.</string>
+</resources>

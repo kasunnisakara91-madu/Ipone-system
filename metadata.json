@@ -1,0 +1,6 @@
+{
+  "name": "BEST iOS",
+  "description": "A functional iOS 18 and iOS 26 inspired Android Home Launcher with Liquid Glass UI, App Library, Control Center, AppWidgetHost support, custom wallpapers, and automated GitHub Actions APK builds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

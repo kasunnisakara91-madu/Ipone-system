@@ -1,0 +1,122 @@
+name: Release BEST iOS APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., 1.0.0)'
+        required: true
+        type: string
+      release_notes:
+        description: 'Optional release notes summary'
+        required: false
+        default: 'BEST iOS Android Launcher Release'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Signed Release & Publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate required signing secrets
+        env:
+          S_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          S_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          S_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          S_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for var in S_KEYSTORE S_STORE_PASS S_KEY_ALIAS S_KEY_PASS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub secret corresponding to $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repository Secrets."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant executable permission to gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Decode keystore and build signed Release APK
+        env:
+          S_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          S_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/release-upload.jks"
+          echo "$S_KEYSTORE" | base64 --decode > "$KEYSTORE_FILE"
+          if [ "$S_KEY_ALIAS" != "upload" ]; then
+            keytool -changealias \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PASSWORD" \
+              -alias "$S_KEY_ALIAS" \
+              -destalias "upload" \
+              -keypass "$KEY_PASSWORD"
+          fi
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
+          ./gradlew assembleRelease --stacktrace
+          rm -f "$KEYSTORE_FILE"
+
+      - name: Prepare versioned APK and SHA-256 checksum
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "::error::Signed Release APK not found at $RELEASE_APK"
+            exit 1
+          fi
+          mkdir -p release-dist
+          OUT_APK="release-dist/BEST-iOS-v${VERSION}.apk"
+          cp "$RELEASE_APK" "$OUT_APK"
+          (cd release-dist && sha256sum "BEST-iOS-v${VERSION}.apk" > "BEST-iOS-v${VERSION}.apk.sha256")
+          ls -lh release-dist
+
+      - name: Upload Release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: best-ios-v${{ inputs.version }}-release
+          path: release-dist/*
+          if-no-files-found: error
+
+      - name: Create GitHub Release & Tag
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: BEST iOS v${{ inputs.version }}
+          body: |
+            ${{ inputs.release_notes }}
+
+            ### Checksum Verification
+            Compare the SHA-256 hash in `BEST-iOS-v${{ inputs.version }}.apk.sha256` before installing.
+          files: |
+            release-dist/BEST-iOS-v${{ inputs.version }}.apk
+            release-dist/BEST-iOS-v${{ inputs.version }}.apk.sha256
+          draft: false
+          prerelease: false
