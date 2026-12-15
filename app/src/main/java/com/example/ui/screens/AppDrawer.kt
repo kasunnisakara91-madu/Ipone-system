@@ -30,8 +30,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -563,7 +563,7 @@ private fun AlphabeticalAppList(
                         }
                         IconButton(onClick = { showMenu = true }) {
                             Icon(
-                                imageVector = Icons.Rounded.AddToHomeScreen,
+                                imageVector = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                                 contentDescription = "App options",
                                 tint = tokens.subTextOnWallpaper
                             )
@@ -649,7 +649,7 @@ private fun AppContextDropdown(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text("Add to Home Screen") },
-            leadingIcon = { Icon(Icons.Rounded.AddToHomeScreen, contentDescription = null) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onAddToHome()

@@ -100,7 +100,7 @@ class AppManager(private val context: Context) {
                 val pkgName = activityInfo.packageName ?: return@mapNotNull null
                 if (pkgName == ownPackage) return@mapNotNull null
                 val label = runCatching {
-                    info.loadLabel(packageManager)?.toString()?.trim()
+                    info.loadLabel(packageManager).toString().trim()
                 }.getOrNull().takeUnless { it.isNullOrBlank() } ?: pkgName
 
                 val appInfo = activityInfo.applicationInfo
