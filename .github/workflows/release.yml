@@ -22,48 +22,71 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Validate required signing secrets
+      - name: Validate inputs and required signing secrets
+        id: meta
         env:
+          RAW_VERSION: ${{ inputs.version }}
           S_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
           S_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           S_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           S_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
+          VERSION="${RAW_VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid version '$RAW_VERSION'. Use a version like 1.0.0."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
           missing=0
-          for var in S_KEYSTORE S_STORE_PASS S_KEY_ALIAS S_KEY_PASS; do
-            if [ -z "${!var}" ]; then
-              echo "::error::Missing required GitHub secret corresponding to $var"
+          check_secret() {
+            if [ -z "$2" ]; then
+              echo "::error::Missing required GitHub secret: $1"
               missing=1
             fi
-          done
+          }
+          check_secret "KEYSTORE_BASE64" "$S_KEYSTORE"
+          check_secret "KEYSTORE_PASSWORD" "$S_STORE_PASS"
+          check_secret "KEY_ALIAS" "$S_KEY_ALIAS"
+          check_secret "KEY_PASSWORD" "$S_KEY_PASS"
           if [ "$missing" -ne 0 ]; then
             echo "::error::Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repository Secrets."
             exit 1
           fi
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36.1'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+          cache-provider: basic
+          cache-read-only: true
 
-      - name: Grant executable permission to gradlew
-        run: chmod +x gradlew
-
-      - name: Ensure debug.keystore is available
+      - name: Ensure .env and debug.keystore are available
         run: |
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              touch .env
+            fi
+          fi
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 --decode debug.keystore.base64 > debug.keystore
+              tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
             else
               keytool -genkeypair -v \
                 -keystore debug.keystore \
@@ -77,6 +100,15 @@ jobs:
             fi
           fi
 
+      - name: Prepare Gradle wrapper
+        run: |
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Gradle wrapper files missing; regenerating for Gradle 9.3.1..."
+            gradle wrapper --gradle-version 9.3.1 --no-daemon
+          fi
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+
       - name: Run unit & Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
@@ -88,8 +120,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           KEYSTORE_FILE="${RUNNER_TEMP}/release-upload.jks"
-          echo "$S_KEYSTORE" | base64 --decode > "$KEYSTORE_FILE"
-          if [ "$S_KEY_ALIAS" != "upload" ]; then
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf '%s' "$S_KEYSTORE" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          if [ "${S_KEY_ALIAS,,}" != "upload" ]; then
             keytool -changealias \
               -keystore "$KEYSTORE_FILE" \
               -storepass "$STORE_PASSWORD" \
@@ -99,42 +132,44 @@ jobs:
           fi
           export KEYSTORE_PATH="$KEYSTORE_FILE"
           ./gradlew assembleRelease --stacktrace
-          rm -f "$KEYSTORE_FILE"
 
       - name: Prepare versioned APK and SHA-256 checksum
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$RELEASE_APK" ]; then
             echo "::error::Signed Release APK not found at $RELEASE_APK"
             exit 1
           fi
+          rm -rf release-dist
           mkdir -p release-dist
           OUT_APK="release-dist/BEST-iOS-v${VERSION}.apk"
           cp "$RELEASE_APK" "$OUT_APK"
           (cd release-dist && sha256sum "BEST-iOS-v${VERSION}.apk" > "BEST-iOS-v${VERSION}.apk.sha256")
+          {
+            printf '%s\n\n' "$RELEASE_NOTES"
+            printf '### Checksum Verification\n'
+            printf 'Compare the SHA-256 hash in `BEST-iOS-v%s.apk.sha256` before installing.\n' "$VERSION"
+          } > "${RUNNER_TEMP}/release-notes.md"
           ls -lh release-dist
 
       - name: Upload Release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: best-ios-v${{ inputs.version }}-release
+          name: best-ios-v${{ steps.meta.outputs.version }}-release
           path: release-dist/*
           if-no-files-found: error
 
       - name: Create GitHub Release & Tag
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ inputs.version }}
-          name: BEST iOS v${{ inputs.version }}
-          body: |
-            ${{ inputs.release_notes }}
-
-            ### Checksum Verification
-            Compare the SHA-256 hash in `BEST-iOS-v${{ inputs.version }}.apk.sha256` before installing.
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: BEST iOS v${{ steps.meta.outputs.version }}
+          body_path: ${{ runner.temp }}/release-notes.md
           files: |
-            release-dist/BEST-iOS-v${{ inputs.version }}.apk
-            release-dist/BEST-iOS-v${{ inputs.version }}.apk.sha256
+            release-dist/BEST-iOS-v${{ steps.meta.outputs.version }}.apk
+            release-dist/BEST-iOS-v${{ steps.meta.outputs.version }}.apk.sha256
           draft: false
           prerelease: false
